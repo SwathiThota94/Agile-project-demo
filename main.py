@@ -11,13 +11,19 @@ This will produce, under data/raw/<repo>/ :
     repository.json, releases.json, commits.json, pull_requests.json,
     issues.json, contributors.json   (untouched API responses -- cache / audit trail)
 
-and under data/tables/ :
+and under data/tables/<repo1>__<repo2>.../ :
     repository_table.csv
     releases_table.csv
     commits_table.csv
     pull_requests_table.csv
     issues_table.csv
     contributors_table.csv           (tidy raw tables, one per Section 6.1)
+
+    This folder is named after the --repos passed in, e.g. running
+        python main.py --repos kubernetes/kubernetes ...
+    writes to data/tables/kubernetes_kubernetes/, so each teammate's run
+    for a different repo lands in its own folder instead of overwriting
+    a previous run's CSVs.
 
 Re-running the script reuses cached JSON automatically (Section 8: "resume
 collection after interruption"). Pass --refresh to force re-fetching.
@@ -41,9 +47,17 @@ logger = logging.getLogger("main")
 TABLES_DIR = Path("data/tables")
 
 
+def _run_tag(repos: list[str]) -> str:
+    """Turn ['kubernetes/kubernetes'] into 'kubernetes_kubernetes', or join
+    multiple repos with '__' so each teammate's run writes to its own folder
+    instead of overwriting data/tables/*.csv from a previous run."""
+    return "__".join(r.replace("/", "_") for r in repos)
+
+
 def run_collection(repos: list[str], since: str | None, until: str | None,
                     refresh: bool, enrich: bool, enrich_limit: int | None, token: str | None):
-    TABLES_DIR.mkdir(parents=True, exist_ok=True)
+    out_dir = TABLES_DIR / _run_tag(repos)
+    out_dir.mkdir(parents=True, exist_ok=True)
     client = GitHubClient(token=token)
 
     # Sanity check on rate limit before starting a long run
@@ -103,7 +117,7 @@ def run_collection(repos: list[str], since: str | None, until: str | None,
             logger.warning("No data collected for %s -- skipping write", name)
             return
         df = pd.concat(frames, ignore_index=True)
-        out_path = TABLES_DIR / f"{name}.csv"
+        out_path = out_dir / f"{name}.csv"
         df.to_csv(out_path, index=False)
         logger.info("Wrote %s (%d rows)", out_path, len(df))
 
